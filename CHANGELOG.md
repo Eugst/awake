@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/Eugst/awake/compare/v0.1.0...v0.2.0) (2025-09-11)
+
+
+### Features
+
+* new interface. ([3f098ac](https://github.com/Eugst/awake/commit/3f098ac5a710134d1c75cb14b0155147e7c64746))
+
 ## 0.1.0 (2025-09-11)
 
 
