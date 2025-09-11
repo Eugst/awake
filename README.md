@@ -1,4 +1,4 @@
-# awake# 🔋 Awake
+🔋 Awake
 
 Keep your laptop or PC awake by moving the cursor periodically to prevent sleep mode.
 
