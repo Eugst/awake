@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/Eugst/awake/compare/v0.2.0...v0.2.1) (2025-09-11)
+
+
+### Bug Fixes
+
+* readme ([a0d7874](https://github.com/Eugst/awake/commit/a0d7874f5cefe58b18357d5f7da776f5301c6ba8))
+
 ## [0.2.0](https://github.com/Eugst/awake/compare/v0.1.0...v0.2.0) (2025-09-11)
 
 
