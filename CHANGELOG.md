@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0 (2025-09-11)
+
+
+### Features
+
+* releases. ([d1c6f54](https://github.com/Eugst/awake/commit/d1c6f5423e94e98f4114a2458e85bbf828d550f5))
+
+
+### Bug Fixes
+
+* permissions. ([c73cfff](https://github.com/Eugst/awake/commit/c73cfff174479d3be57cf97b9991bff0e8a6fe12))
+
+
+### Dependencies
+
+* **deps:** bump pyautogui from 0.9.50 to 0.9.54 ([da3e9e6](https://github.com/Eugst/awake/commit/da3e9e6ba7192f9cc73d2e45bb5f59147267a596))
