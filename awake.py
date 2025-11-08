@@ -3,7 +3,7 @@
 Awake - Keep your computer awake by moving the cursor periodically
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 import pyautogui
 import time
@@ -15,50 +15,58 @@ from datetime import datetime, timedelta
 pyautogui.FAILSAFE = False
 
 def signal_handler(sig, frame):
-    print('\n🛑 Interrupted by user (Ctrl+C)')
-    print('💤 System can now go to sleep normally')
+    print('\n[INTERRUPTED] Stopped by user (Ctrl+C)')
+    print('System can now go to sleep normally')
     sys.exit(0)
 
 signal.signal(signal.SIGINT, signal_handler)
 
 def parse_time_duration(duration_str):
-    """Parse time duration string like '2h', '30m', '45s', '1h30m'"""
+    """
+    Parse time duration strings into seconds.
+
+    Supports formats like:
+    - '2h' -> 2 hours
+    - '30m' -> 30 minutes
+    - '45s' -> 45 seconds
+    - '1h30m' -> 1 hour 30 minutes
+    - '90' -> 90 hours (plain numbers default to hours)
+
+    Returns the total duration in seconds, defaulting to 8 hours if parsing fails.
+    """
     if duration_str.isdigit():
-        return int(duration_str) * 3600  # Default to hours if just number
+        return int(duration_str) * 3600
 
     duration_str = duration_str.lower()
-    total_seconds = 0
+    total = 0
 
-    # Parse hours
     if 'h' in duration_str:
-        hours_part = duration_str.split('h')[0]
+        parts = duration_str.split('h')
         try:
-            total_seconds += int(hours_part) * 3600
+            total += int(parts[0]) * 3600
         except ValueError:
             pass
-        duration_str = duration_str.split('h')[1] if 'h' in duration_str else ''
+        duration_str = parts[1] if len(parts) > 1 else ''
 
-    # Parse minutes
     if 'm' in duration_str:
-        minutes_part = duration_str.split('m')[0]
+        parts = duration_str.split('m')
         try:
-            total_seconds += int(minutes_part) * 60
+            total += int(parts[0]) * 60
         except ValueError:
             pass
-        duration_str = duration_str.split('m')[1] if 'm' in duration_str else ''
+        duration_str = parts[1] if len(parts) > 1 else ''
 
-    # Parse seconds
     if 's' in duration_str:
-        seconds_part = duration_str.split('s')[0]
+        parts = duration_str.split('s')
         try:
-            total_seconds += int(seconds_part)
+            total += int(parts[0])
         except ValueError:
             pass
 
-    return total_seconds if total_seconds > 0 else 8 * 3600  # Default 8 hours
+    return total if total > 0 else 8 * 3600
 
 def format_duration(seconds):
-    """Format seconds into human readable duration"""
+    """Convert seconds to a human-readable duration string like '2h 30m 15s'"""
     hours = seconds // 3600
     minutes = (seconds % 3600) // 60
     secs = seconds % 60
@@ -136,16 +144,16 @@ Duration formats:
     period_seconds = parse_time_duration(args.period)
 
     # Display startup information
-    print("🔋 Awake - Keep Your Computer Awake")
-    print(f"📊 Version: {__version__}")
+    print("Awake - Keep Your Computer Awake")
+    print(f"Version: {__version__}")
     print("=" * 50)
-    print(f"⏱️  Movement interval: {timeout_seconds} seconds")
-    print(f"⏳ Total duration: {format_duration(period_seconds)} ({args.period})")
-    print(f"🏁 Will stop at: {(datetime.now() + timedelta(seconds=period_seconds)).strftime('%H:%M:%S')}")
-    print(f"🖱️  Screen size: {pyautogui.size()[0]}x{pyautogui.size()[1]}")
+    print(f"Movement interval: {timeout_seconds} seconds")
+    print(f"Total duration: {format_duration(period_seconds)} ({args.period})")
+    print(f"Will stop at: {(datetime.now() + timedelta(seconds=period_seconds)).strftime('%H:%M:%S')}")
+    print(f"Screen size: {pyautogui.size()[0]}x{pyautogui.size()[1]}")
     print("=" * 50)
-    print("✅ System is now being kept awake...")
-    print("🛑 Press Ctrl+C to stop early")
+    print("System is now being kept awake...")
+    print("Press Ctrl+C to stop early")
     print()
 
     screen_width, screen_height = pyautogui.size()
@@ -156,40 +164,37 @@ Duration formats:
         while True:
             time.sleep(timeout_seconds)
 
-            # Check if we've exceeded the period
-            elapsed_time = time.time() - start_time
-            if elapsed_time >= period_seconds:
+            elapsed = time.time() - start_time
+            if elapsed >= period_seconds:
                 break
 
-            # Move cursor by 1 pixel
             current_x, current_y = pyautogui.position()
 
-            # Determine movement direction based on current position
-            move_x = -1 if current_x > screen_width / 2 else 1
-            move_y = -1 if current_y > screen_height / 2 else 1
+            # Move cursor 1 pixel toward the center to avoid hitting screen edges
+            offset_x = -1 if current_x > screen_width / 2 else 1
+            offset_y = -1 if current_y > screen_height / 2 else 1
 
-            # Move cursor
-            pyautogui.moveTo(current_x + move_x, current_y + move_y)
+            pyautogui.moveTo(current_x + offset_x, current_y + offset_y)
 
-            # Press shift key 3 times to ensure system stays awake
+            # Send shift key presses as an additional wake signal
             for _ in range(3):
                 pyautogui.press("shift")
 
             movement_count += 1
-            remaining_time = period_seconds - elapsed_time
+            time_left = period_seconds - elapsed
 
-            print(f"⚡ Wake-up #{movement_count} at {datetime.now().strftime('%H:%M:%S')} "
-                  f"(remaining: {format_duration(int(remaining_time))})")
+            print(f"Wake-up #{movement_count} at {datetime.now().strftime('%H:%M:%S')} "
+                  f"(remaining: {format_duration(int(time_left))})")
 
     except KeyboardInterrupt:
         signal_handler(signal.SIGINT, None)
 
     # Normal completion
     print()
-    print("✅ Awake session completed successfully!")
-    print(f"📈 Total movements made: {movement_count}")
-    print(f"⏱️  Total runtime: {format_duration(int(time.time() - start_time))}")
-    print("💤 System can now go to sleep normally")
+    print("Awake session completed successfully!")
+    print(f"Total movements made: {movement_count}")
+    print(f"Total runtime: {format_duration(int(time.time() - start_time))}")
+    print("System can now go to sleep normally")
 
 if __name__ == "__main__":
     main()

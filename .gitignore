@@ -110,6 +110,12 @@ ENV/
 env.bak/
 venv.bak/
 
+# Flox
+.flox/
+
+# Local History (VSCode extension)
+.history/
+
 # Spyder project settings
 .spyderproject
 .spyproject
