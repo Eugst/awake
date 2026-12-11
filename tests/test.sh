@@ -103,6 +103,13 @@ out=$("$AWAKE" stop); has "stop" "stopped" "$out"
 sleep 1
 holding && no "assertion released after stop" "still held" || ok "assertion released after stop"
 "$AWAKE" stop >/dev/null; eq "stop with nothing running exits 1" 1 "$?"
+sleep 60 &
+decoy=$!
+echo "$decoy 0" >"${TMPDIR:-/tmp}/awake-$(id -u).state"
+"$AWAKE" stop >/dev/null
+eq "stop ignores a reused pid" 1 "$?"
+kill -0 "$decoy" 2>/dev/null && ok "reused pid left alone" || no "reused pid left alone" "killed"
+kill "$decoy" 2>/dev/null
 
 echo
 echo "$pass passed, $fail failed"

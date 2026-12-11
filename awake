@@ -112,7 +112,9 @@ read_state() { # sets st_pid st_end
 	st_pid="" st_end=""
 	[ -f "$STATE_FILE" ] || return 1
 	read -r st_pid st_end <"$STATE_FILE" || true
-	is_running "$st_pid"
+	# The pid may have been reused by an unrelated process since; only
+	# trust it if it's still an awake process.
+	is_running "$st_pid" && ps -p "$st_pid" -o command= 2>/dev/null | grep -q "$PROG"
 }
 
 # ------------------------------------------------------- platform backend
