@@ -72,9 +72,31 @@ the first time. Everything else works without it.
 ./tests/test.sh
 ```
 
-Releases are cut by release-please from conventional commits. A release
-updates the Homebrew tap ([Eugst/homebrew-awake](https://github.com/Eugst/homebrew-awake))
-when the `HOMEBREW_TAP_TOKEN` secret is set.
+### Releases
+
+1. Commit to `main` with conventional messages (`fix:` → patch, `feat:` →
+   minor, `feat!:` → major). release-please keeps a release PR open.
+2. Merge the release PR. release-please tags `awake-vX.Y.Z` and publishes
+   the GitHub release.
+3. The release workflow then runs [tap.yml](.github/workflows/tap.yml), which
+   copies [Formula/awake.rb](Formula/awake.rb) into the tap
+   ([Eugst/homebrew-awake](https://github.com/Eugst/homebrew-awake)) with the
+   release tarball's url and sha256, and pushes it as `awake X.Y.Z`.
+   `brew upgrade awake` picks it up after that.
+
+Change the formula (install steps, test, description) in
+[Formula/awake.rb](Formula/awake.rb) here, not in the tap: the tap copy is
+overwritten on every release.
+
+To update the tap by hand, for example after a failed run, open
+Actions → **Homebrew tap** → **Run workflow** and enter the tag
+(`awake-v1.0.1`).
+
+The tap update needs the `HOMEBREW_TAP_TOKEN` repository secret: a
+fine-grained token with *Contents: read and write* on `Eugst/homebrew-awake`
+only. Without it, releases still publish, but the tap step is skipped with a
+warning. The current token expires on Mar 11, 2027; to renew it, regenerate
+the `awake-homebrew-tap` token in GitHub settings and replace the secret.
 
 ## License
 
