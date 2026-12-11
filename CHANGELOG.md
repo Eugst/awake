@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/Eugst/awake/compare/awake-v1.0.0...awake-v1.0.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* stop doesn't kill a reused pid. ([20e0497](https://github.com/Eugst/awake/commit/20e0497c9b8c920d861b5f0a70dfe5fe1ddfe87e))
+
 ## [1.0.0](https://github.com/Eugst/awake/compare/awake-v0.2.1...awake-v1.0.0) (2026-12-11)
 
 
