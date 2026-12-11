@@ -1,0 +1,410 @@
+#!/usr/bin/env bash
+#
+# awake - keep your laptop awake. No cursor jiggling, no key presses,
+# no permissions, no dependencies. Uses the OS power-management API
+# (caffeinate on macOS, systemd-inhibit on Linux).
+#
+# https://github.com/Eugst/awake
+
+set -u
+
+VERSION="1.0.0" # x-release-please-version
+
+PROG="awake"
+STATE_FILE="${TMPDIR:-/tmp}"
+STATE_FILE="${STATE_FILE%/}/awake-$(id -u).state"
+
+# ---------------------------------------------------------------- helpers
+
+die() { printf '%s: %s\n' "$PROG" "$*" >&2; exit 2; }
+
+usage() {
+	cat <<EOF
+Usage: $PROG [DURATION] [options] [-- command [args...]]
+
+Keep the computer (and display) awake for a while, until Ctrl+C,
+until a process exits, or while a command runs.
+
+Duration:
+  2h, 45m, 30s, 1h30m, 1.5h   explicit units
+  90                          plain number = minutes
+  forever | 0                 until stopped (Ctrl+C or '$PROG stop')
+  (default: 8h)
+
+Options:
+  -p, --period DURATION   same as the positional DURATION
+  -a, --active            also keep you "active" in chat apps (Slack, Teams):
+                          nudges the pointer 1px and back after each idle
+                          interval (macOS: needs Accessibility permission)
+  -t, --interval SECONDS  interval for --active (default: 60)
+  -s, --screen-off        allow the display to sleep, keep the system awake
+  -w, --wait PID          stay awake until process PID exits
+  -b, --background        detach and run in the background
+  -q, --quiet             no countdown output
+  -h, --help              show this help
+  -v, --version           show version
+
+Commands:
+  $PROG stop                stop a background session
+  $PROG status              show the background session and active assertions
+
+Examples:
+  $PROG                     8 hours
+  $PROG 2h                  2 hours
+  $PROG forever -a          until Ctrl+C, stay "active" in chat apps
+  $PROG -b 1h30m            90 minutes in the background
+  $PROG -- make build       while the build runs
+  $PROG -w 4242             until PID 4242 exits
+
+Note: on a MacBook, closing the lid still sleeps the machine unless it is
+on power with an external display attached (macOS clamshell rule).
+EOF
+}
+
+# parse_duration "1h30m" -> seconds on stdout; returns 1 on bad input.
+# Supports h/m/s units (decimals allowed), plain number = minutes,
+# "forever"/"inf"/"0" = 0 (no limit).
+parse_duration() {
+	local in rest num unit total=0 re='^([0-9]+(\.[0-9]+)?|\.[0-9]+)([hms])(.*)$'
+	in=$(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -d ' ')
+	case "$in" in
+		'') return 1 ;;
+		forever | inf | infinite | infinity | 0) echo 0; return 0 ;;
+	esac
+	if [[ $in =~ ^[0-9]+$ ]]; then
+		echo $((10#$in * 60))
+		return 0
+	fi
+	rest=$in
+	while [ -n "$rest" ]; do
+		[[ $rest =~ $re ]] || return 1
+		num=${BASH_REMATCH[1]}
+		unit=${BASH_REMATCH[3]}
+		rest=${BASH_REMATCH[4]}
+		case "$unit" in
+			h) total=$(awk -v t="$total" -v n="$num" 'BEGIN { printf "%.3f", t + n * 3600 }') ;;
+			m) total=$(awk -v t="$total" -v n="$num" 'BEGIN { printf "%.3f", t + n * 60 }') ;;
+			s) total=$(awk -v t="$total" -v n="$num" 'BEGIN { printf "%.3f", t + n }') ;;
+		esac
+	done
+	total=$(awk -v t="$total" 'BEGIN { printf "%d", t + 0.5 }')
+	[ "$total" -gt 0 ] || return 1
+	echo "$total"
+}
+
+# format_duration 5415 -> "1h 30m 15s"
+format_duration() {
+	local s=$1 out=""
+	[ "$s" -ge 3600 ] && out="$((s / 3600))h "
+	[ "$s" -ge 60 ] && out="$out$((s % 3600 / 60))m "
+	printf '%s%ss' "$out" "$((s % 60))"
+}
+
+now() { date +%s; }
+
+clock() { # clock EPOCH -> HH:MM
+	date -r "$1" +%H:%M 2>/dev/null || date -d "@$1" +%H:%M
+}
+
+is_running() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+
+read_state() { # sets st_pid st_end
+	st_pid="" st_end=""
+	[ -f "$STATE_FILE" ] || return 1
+	read -r st_pid st_end <"$STATE_FILE" || true
+	is_running "$st_pid"
+}
+
+# ------------------------------------------------------- platform backend
+
+OS=$(uname -s)
+
+# hold_awake: start a process that keeps the system awake for as long as
+# this script (PID $$) lives. Prints the holder's PID.
+hold_awake() {
+	case "$OS" in
+		Darwin)
+			local flags=-ims
+			[ "$screen_off" = 1 ] || flags=-dims
+			caffeinate "$flags" -w $$ >/dev/null 2>&1 &
+			echo $!
+			;;
+		Linux)
+			command -v systemd-inhibit >/dev/null || die "systemd-inhibit not found"
+			local what=sleep
+			[ "$screen_off" = 1 ] || what=idle:sleep
+			systemd-inhibit --what="$what" --who="$PROG" --why="$PROG session" \
+				--mode=block tail --pid=$$ -f /dev/null >/dev/null 2>&1 &
+			echo $!
+			;;
+		*) die "unsupported OS: $OS" ;;
+	esac
+}
+
+# Chat apps decide "away" from the HID idle timer. Power assertions
+# (caffeinate -u included) don't touch it; only an input event does, and
+# macOS only accepts synthetic input from apps with Accessibility access.
+# The event is a 1px move and straight back, sent only when the user has
+# been idle for a whole interval, so it never fights real input.
+AX_JS='ObjC.import("ApplicationServices"); ObjC.import("CoreGraphics");
+function run(argv) {
+	if (argv[0] === "check") return $.AXIsProcessTrusted() ? "yes" : "no";
+	if (argv[0] === "prompt") return $.AXIsProcessTrustedWithOptions($({AXTrustedCheckOptionPrompt: true})) ? "yes" : "no";
+	var p = $.CGEventGetLocation($.CGEventCreate(null));
+	[{x: p.x + 1, y: p.y}, p].forEach(function (q) {
+		$.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, q, 0));
+	});
+	return "ok";
+}'
+
+ax() { osascript -l JavaScript -e "$AX_JS" "$@" 2>/dev/null; }
+
+idle_seconds() {
+	ioreg -c IOHIDSystem | awk '/HIDIdleTime/ { printf "%d", $NF / 1000000000; exit }'
+}
+
+# check_active: make sure --active can work; explain what to do if not.
+check_active() {
+	case "$OS" in
+		Darwin)
+			[ "$(ax check)" = yes ] && return 0
+			ax prompt >/dev/null
+			cat >&2 <<EOF
+$PROG: --active needs Accessibility access for your terminal app.
+       System Settings > Privacy & Security > Accessibility > enable your
+       terminal, then restart it. Keeping the Mac awake works without it.
+EOF
+			return 1
+			;;
+		Linux)
+			command -v xdg-screensaver >/dev/null && return 0
+			echo "$PROG: --active needs xdg-screensaver (xdg-utils)" >&2
+			return 1
+			;;
+	esac
+}
+
+# poke_activity: called every second; resets the user-idle timer once the
+# user has been idle for a whole interval.
+last_poke=0
+poke_activity() {
+	case "$OS" in
+		Darwin)
+			local idle
+			idle=$(idle_seconds)
+			[ "${idle:-0}" -ge "$interval" ] || return 0
+			ax poke >/dev/null &
+			;;
+		Linux)
+			[ $(($(now) - last_poke)) -ge "$interval" ] || return 0
+			last_poke=$(now)
+			xdg-screensaver reset >/dev/null 2>&1 &
+			;;
+	esac
+}
+
+check_platform() {
+	case "$OS" in
+		Darwin) command -v caffeinate >/dev/null || die "caffeinate not found" ;;
+		Linux) command -v systemd-inhibit >/dev/null || die "systemd-inhibit not found" ;;
+		*) die "unsupported OS: $OS (macOS and Linux are supported)" ;;
+	esac
+}
+
+# ---------------------------------------------------------------- commands
+
+cmd_stop() {
+	if read_state; then
+		kill "$st_pid" 2>/dev/null
+		rm -f "$STATE_FILE"
+		echo "$PROG: stopped (pid $st_pid)"
+	else
+		rm -f "$STATE_FILE"
+		echo "$PROG: nothing running in the background"
+		return 1
+	fi
+}
+
+cmd_status() {
+	if read_state; then
+		if [ "$st_end" = 0 ]; then
+			echo "$PROG: running in the background (pid $st_pid), no time limit"
+		else
+			local left=$((st_end - $(now)))
+			[ "$left" -lt 0 ] && left=0
+			echo "$PROG: running in the background (pid $st_pid), $(format_duration "$left") left, until $(clock "$st_end")"
+		fi
+	else
+		echo "$PROG: no background session"
+	fi
+	if [ "$OS" = Darwin ]; then
+		echo
+		pmset -g assertions | awk '
+			/^Assertion status system-wide:/ { on = 1; print; next }
+			on && /^[^ ]/ { on = 0 }
+			on && /(PreventUserIdleSystemSleep|PreventUserIdleDisplaySleep|PreventSystemSleep|UserIsActive) +1/ { print }
+		'
+	fi
+}
+
+# ------------------------------------------------------------------- main
+
+main() {
+	local duration="" interval=60 active=0 wait_pid="" background=0 quiet=0
+	screen_off=0
+	local -a cmd=()
+
+	case "${1:-}" in
+		stop) cmd_stop; exit $? ;;
+		status) check_platform; cmd_status; exit 0 ;;
+	esac
+
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			-h | --help) usage; exit 0 ;;
+			-v | --version) echo "$PROG $VERSION"; exit 0 ;;
+			-p | --period) [ $# -ge 2 ] || die "$1 needs a value"; duration=$2; shift ;;
+			--period=*) duration=${1#*=} ;;
+			-t | --interval | --timeout) [ $# -ge 2 ] || die "$1 needs a value"; interval=$2; shift ;;
+			--interval=* | --timeout=*) interval=${1#*=} ;;
+			-a | --active) active=1 ;;
+			-s | --screen-off) screen_off=1 ;;
+			-w | --wait) [ $# -ge 2 ] || die "$1 needs a value"; wait_pid=$2; shift ;;
+			--wait=*) wait_pid=${1#*=} ;;
+			-b | --background) background=1 ;;
+			-q | --quiet) quiet=1 ;;
+			--) shift; cmd=("$@"); break ;;
+			-*) die "unknown option: $1 (see '$PROG --help')" ;;
+			*)
+				[ -z "$duration" ] || die "unexpected argument: $1"
+				duration=$1
+				;;
+		esac
+		shift
+	done
+
+	check_platform
+	if [ "$active" = 1 ] && ! check_active; then active=0; fi
+
+	[[ $interval =~ ^[0-9]+$ ]] && [ "$interval" -ge 1 ] || die "bad interval: $interval (seconds, >= 1)"
+	if [ -n "$wait_pid" ]; then
+		[[ $wait_pid =~ ^[0-9]+$ ]] || die "bad pid: $wait_pid"
+		is_running "$wait_pid" || die "no such process: $wait_pid"
+	fi
+
+	local total
+	if [ -n "$duration" ]; then
+		total=$(parse_duration "$duration") || die "bad duration: '$duration' (try 2h, 45m, 1h30m, forever)"
+	elif [ -n "$wait_pid" ] || [ ${#cmd[@]} -gt 0 ]; then
+		total=0
+	else
+		total=$((8 * 3600))
+	fi
+
+	# Background: re-launch detached, record state, return immediately.
+	if [ "$background" = 1 ]; then
+		[ ${#cmd[@]} -eq 0 ] || die "--background can't be combined with a command"
+		if read_state; then
+			kill "$st_pid" 2>/dev/null
+			echo "$PROG: replaced previous background session (pid $st_pid)"
+		fi
+		local -a args=(-q -t "$interval")
+		[ "$active" = 1 ] && args+=(-a)
+		[ "$screen_off" = 1 ] && args+=(-s)
+		[ -n "$wait_pid" ] && args+=(-w "$wait_pid")
+		args+=(-p "$( [ "$total" = 0 ] && echo forever || echo "${total}s")")
+		nohup "$0" "${args[@]}" </dev/null >/dev/null 2>&1 &
+		local bg=$! end=0
+		[ "$total" = 0 ] || end=$(($(now) + total))
+		echo "$bg $end" >"$STATE_FILE"
+		if [ "$total" = 0 ]; then
+			echo "$PROG: awake in the background (pid $bg) until '$PROG stop'"
+		else
+			echo "$PROG: awake in the background (pid $bg) for $(format_duration "$total"), until $(clock "$end")"
+		fi
+		exit 0
+	fi
+
+	local holder
+	holder=$(hold_awake)
+	local start end=0
+	start=$(now)
+	[ "$total" = 0 ] || end=$((start + total))
+
+	local tty=0
+	[ "$quiet" = 0 ] && [ -t 1 ] && tty=1
+
+	finish() {
+		local code=${1:-0}
+		trap - INT TERM HUP EXIT
+		kill "$holder" 2>/dev/null
+		[ -n "${child:-}" ] && kill "$child" 2>/dev/null
+		if [ "$quiet" = 0 ]; then
+			[ "$tty" = 1 ] && printf '\r\033[K'
+			echo "$PROG: done after $(format_duration $(($(now) - start))), sleep allowed again"
+		fi
+		exit "$code"
+	}
+	trap 'finish 130' INT
+	trap 'finish 143' TERM HUP
+	trap 'finish $?' EXIT
+
+	if [ "$quiet" = 0 ]; then
+		local what="system + display"
+		[ "$screen_off" = 1 ] && what="system (display may sleep)"
+		[ "$active" = 1 ] && what="$what, user active every ${interval}s"
+		local until="until Ctrl+C"
+		[ "$total" = 0 ] || until="for $(format_duration "$total"), until $(clock "$end")"
+		[ -n "$wait_pid" ] && until="until pid $wait_pid exits"
+		[ ${#cmd[@]} -gt 0 ] && until="while '${cmd[*]}' runs"
+		echo "$PROG: keeping $what awake $until"
+	fi
+
+	# Command mode: run it in the foreground, pass its exit code through.
+	if [ ${#cmd[@]} -gt 0 ]; then
+		child=""
+		"${cmd[@]}" &
+		child=$!
+		while is_running "$child"; do
+			[ "$active" = 1 ] && poke_activity
+			if [ "$end" != 0 ] && [ "$(now)" -ge "$end" ]; then break; fi
+			sleep 1
+		done
+		local rc=0
+		if is_running "$child"; then
+			rc=0 # time limit hit; leave the command running
+			child=""
+		else
+			wait "$child"; rc=$?
+			child=""
+		fi
+		finish "$rc"
+	fi
+
+	local t left status
+	while :; do
+		t=$(now)
+		[ "$end" != 0 ] && [ "$t" -ge "$end" ] && break
+		[ -n "$wait_pid" ] && ! is_running "$wait_pid" && break
+		if ! is_running "$holder"; then
+			holder=$(hold_awake) # re-arm if the holder was killed externally
+		fi
+		[ "$active" = 1 ] && poke_activity
+		if [ "$tty" = 1 ]; then
+			if [ "$end" = 0 ]; then
+				status="awake for $(format_duration $((t - start)))"
+			else
+				left=$((end - t))
+				status="$(format_duration "$left") left (until $(clock "$end"))"
+			fi
+			printf '\r\033[K%s: %s  · Ctrl+C to stop' "$PROG" "$status"
+		fi
+		sleep 1
+	done
+	finish 0
+}
+
+# Allow sourcing for tests without running main.
+if [ "${AWAKE_SOURCED:-0}" != 1 ]; then
+	main "$@"
+fi

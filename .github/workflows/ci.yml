@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning awake tests/test.sh
+
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: /bin/bash tests/test.sh
+      - name: brew install from this checkout
+        run: |
+          git checkout -B ci
+          brew tap-new --no-git local/ci
+          tap="$(brew --repository)/Library/Taps/local/homebrew-ci"
+          sed "s|^  head .*|  head \"file://$PWD\", branch: \"ci\"|" Formula/awake.rb > "$tap/Formula/awake.rb"
+          brew install --HEAD local/ci/awake
+          brew test local/ci/awake
+          awake --version
