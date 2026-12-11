@@ -1,0 +1,60 @@
+name: Homebrew tap
+
+# Points Eugst/homebrew-awake at a release. Called by the release workflow,
+# or run by hand (Actions > Homebrew tap > Run workflow) with a tag.
+# Needs the HOMEBREW_TAP_TOKEN secret: a fine-grained PAT with
+# "Contents: read and write" on Eugst/homebrew-awake.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      HOMEBREW_TAP_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. awake-v1.0.1"
+        required: true
+        type: string
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Update formula
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN not set, tap not updated"
+            exit 0
+          fi
+          version=${TAG##*v}
+          url="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${TAG}.tar.gz"
+          sha=$(curl -fsSL "$url" | sha256sum | cut -d' ' -f1)
+          git clone -q "https://x-access-token:${TAP_TOKEN}@github.com/Eugst/homebrew-awake.git" "$RUNNER_TEMP/tap"
+          awk -v url="$url" -v sha="$sha" '
+            /^# / { next }
+            { print }
+            /^  homepage / { print "  url \"" url "\""; print "  sha256 \"" sha "\"" }
+          ' Formula/awake.rb > "$RUNNER_TEMP/tap/Formula/awake.rb"
+          cd "$RUNNER_TEMP/tap"
+          git diff --stat
+          if git diff --quiet; then
+            echo "tap already at ${TAG}"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "awake ${version}"
+          git push -q
