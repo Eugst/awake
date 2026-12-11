@@ -26,7 +26,7 @@ holding() {
 }
 
 echo "parse_duration"
-# shellcheck source=awake
+# shellcheck source=SCRIPTDIR/../awake
 AWAKE_SOURCED=1 source "$AWAKE"
 for c in "2h:7200" "30m:1800" "45s:45" "1h30m:5400" "1h30m15s:5415" "1.5h:5400" \
 	"90:5400" "2H:7200" " 10m :600" "0.5m:30" "forever:0" "inf:0" "0:0"; do

@@ -17,12 +17,13 @@
         },
         {
           "type": "docs",
-          "section": "Documentation"
+          "section": "Documentation",
+          "hidden": true
         },
         {
           "type": "chore",
           "section": "Miscellaneous",
-          "hidden": false
+          "hidden": true
         }
       ]
     }
