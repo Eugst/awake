@@ -19,10 +19,16 @@ jobs:
       - run: /bin/bash tests/test.sh
       - name: brew install from this checkout
         run: |
-          git checkout -B ci
+          tarball="$RUNNER_TEMP/awake.tar.gz"
+          git archive --format=tar.gz --prefix=awake/ -o "$tarball" HEAD
+          sha=$(shasum -a 256 "$tarball" | cut -d' ' -f1)
           brew tap-new --no-git local/ci
           tap="$(brew --repository)/Library/Taps/local/homebrew-ci"
-          sed "s|^  head .*|  head \"file://$PWD\", branch: \"ci\"|" Formula/awake.rb > "$tap/Formula/awake.rb"
-          brew install --HEAD local/ci/awake
+          awk -v url="file://$tarball" -v sha="$sha" '
+            /^  head / { next }
+            { print }
+            /^  homepage / { print "  url \"" url "\""; print "  version \"0.0.0\""; print "  sha256 \"" sha "\"" }
+          ' Formula/awake.rb > "$tap/Formula/awake.rb"
+          brew install local/ci/awake
           brew test local/ci/awake
           awake --version

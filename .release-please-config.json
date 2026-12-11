@@ -3,13 +3,29 @@
     ".": {
       "release-type": "simple",
       "package-name": "awake",
-      "extra-files": ["awake"],
+      "extra-files": [
+        "awake"
+      ],
       "changelog-sections": [
-        {"type": "feat", "section": "Features"},
-        {"type": "fix", "section": "Bug Fixes"},
-        {"type": "docs", "section": "Documentation"},
-        {"type": "chore", "section": "Miscellaneous", "hidden": false}
+        {
+          "type": "feat",
+          "section": "Features"
+        },
+        {
+          "type": "fix",
+          "section": "Bug Fixes"
+        },
+        {
+          "type": "docs",
+          "section": "Documentation"
+        },
+        {
+          "type": "chore",
+          "section": "Miscellaneous",
+          "hidden": false
+        }
       ]
     }
-  }
+  },
+  "include-component-in-tag": false
 }
