@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/Eugst/awake/compare/awake-v1.0.1...awake-v1.0.2) (2026-12-11)
+
+
+### Documentation
+
+* tap release flow in readme. ([631ab6b](https://github.com/Eugst/awake/commit/631ab6b8ce917330200c08bc5f160470d114ac52))
+
 ## [1.0.1](https://github.com/Eugst/awake/compare/awake-v1.0.0...awake-v1.0.1) (2026-12-11)
 
 
