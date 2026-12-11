@@ -1,5 +1,11 @@
 # awake
 
+[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FEugst%2Fawake%2Fmain%2F.release-please-manifest.json&query=%24%5B%27.%27%5D&label=version&color=blue&prefix=v)](https://github.com/Eugst/awake/releases/latest)
+[![CI](https://github.com/Eugst/awake/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Eugst/awake/actions/workflows/ci.yml)
+[![Homebrew](https://img.shields.io/badge/brew-eugst%2Fawake%2Fawake-orange?logo=homebrew)](https://github.com/Eugst/homebrew-awake)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](#requirements)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 Keep your laptop awake. One small shell script on top of the OS power API
 (`caffeinate` on macOS, `systemd-inhibit` on Linux).
 
@@ -7,21 +13,42 @@ Keep your laptop awake. One small shell script on top of the OS power API
 - no permissions, no Python, no dependencies
 - the sleep lock is released the moment `awake` exits, even on `kill -9`
 
-[![CI](https://github.com/Eugst/awake/actions/workflows/ci.yml/badge.svg)](https://github.com/Eugst/awake/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-
 ## Install
+
+### Homebrew
 
 ```bash
 brew install eugst/awake/awake
 ```
 
-Without Homebrew, it's a single file:
+That adds the tap and installs in one step. Later:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Eugst/awake/main/awake -o /usr/local/bin/awake
-chmod +x /usr/local/bin/awake
+brew upgrade awake      # new release
+brew uninstall awake    # remove
 ```
+
+### Single file
+
+`awake` is one self-contained script; put it anywhere on your `PATH`:
+
+```bash
+sudo curl -fsSL https://raw.githubusercontent.com/Eugst/awake/main/awake -o /usr/local/bin/awake
+sudo chmod +x /usr/local/bin/awake
+```
+
+No sudo? Use `~/.local/bin` (or any directory on your `PATH`) instead.
+
+### Requirements
+
+- **macOS:** nothing; `caffeinate` ships with the OS.
+- **Linux:** systemd (`systemd-inhibit`). `-a` also needs `xdg-utils`.
+
+### Upgrading from 0.x (the Python version)
+
+`brew upgrade awake` replaces it; a cloned checkout with `venv/`, `run.sh`
+and `setup.sh` can be deleted. Two arguments changed meaning: a plain number
+is now **minutes** (`awake 45`), and `-t` only sets the `-a` interval.
 
 ## Usage
 
